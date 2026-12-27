@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>طلبات فروج برايم</title><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cairo:wght@600;900&display=swap">
+<style>
+:root{--red:#d60d15;--deep:#8a0009;--ink:#260003;--mut:#6b4a4c;--line:#e8d3d4;--ok:#0b6b3a}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:#f6eeee;color:var(--ink);font:600 16px/1.55 Cairo,Tahoma,sans-serif}
+button,input,select{font:inherit;color:inherit}button{min-height:48px;border:0;border-radius:12px;padding:0 14px;cursor:pointer;background:#fff;box-shadow:inset 0 0 0 2px var(--line);font-weight:900}
+button:disabled{opacity:.5}:focus-visible{outline:3px solid #1c4fd6;outline-offset:2px}
+.p{background:var(--red);color:#fff;box-shadow:none}.g{background:var(--ok);color:#fff;box-shadow:none}
+header{position:sticky;top:0;z-index:2;background:var(--deep);color:#fff;padding:8px 12px;display:flex;align-items:center;gap:8px}
+header h1{font-size:18px;margin:0;flex:1;font-weight:900}header button{background:none;box-shadow:inset 0 0 0 2px #ffffff80;color:#fff;padding:0 12px}
+#net{background:#ffd84a;color:#260003;padding:10px 12px;font-weight:900;text-align:center}
+main{padding:12px;max-width:640px;margin:auto}h2{font-size:19px;margin:18px 0 8px;font-weight:900}
+.o{background:#fff;border-radius:14px;padding:12px;margin-bottom:12px;box-shadow:inset 0 0 0 1px var(--line)}.o.new{box-shadow:inset 0 0 0 3px var(--red)}
+.h{display:flex;justify-content:space-between;align-items:baseline;gap:8px}.h b{font-size:22px;font-weight:900}.h span,.m{color:var(--mut);font-size:14px}
+ul{list-style:none;margin:8px 0;padding:8px 0;border-block:1px solid var(--line)}li{display:flex;gap:8px;font-size:18px;font-weight:900}li small{display:block;color:var(--red);font-size:15px}li i{font-style:normal;min-width:30px;color:var(--red)}
+.o p{margin:2px 0;overflow-wrap:anywhere}.o a{color:var(--deep)}.t{font-size:20px;font-weight:900}.w{background:#fff3c4;border-radius:10px;padding:8px 10px}
+.b{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.b .p,.b .g{flex:1 1 60%}
+form,.set{display:grid;gap:12px;background:#fff;border-radius:16px;padding:18px}label{display:grid;gap:4px}input,select{min-height:50px;border:2px solid var(--line);border-radius:12px;padding:0 12px;background:#fff;width:100%}
+.err{color:var(--red);font-weight:900;min-height:1.5em;margin:0}
+</style></head><body>
+<header><h1 id="hd">طلبات فروج برايم</h1><button id="cfg" hidden>الإعدادات</button></header><div id="net" role="alert" hidden></div>
+<main><form id="lg" hidden><h2 style="margin:0">دخول المطعم</h2><label>الإيميل<input id="em" type="email" dir="ltr" autocomplete="username" required></label><label>كلمة المرور<input id="pw" type="password" dir="ltr" autocomplete="current-password" required></label><p class="err" id="le" role="alert"></p><button class="p">دخول</button></form>
+<div class="set" id="go" hidden><p style="margin:0">اضغط حتى يشتغل صوت التنبيه. خلي الصفحة مفتوحة والشاشة شغالة.</p><button class="p" id="st">ابدأ استقبال الطلبات</button></div>
+<div class="set" id="se" hidden><label>عرض ورق الطابعة<select id="wd"><option value="384">58 ملم (طابعة الجهاز)</option><option value="576">80 ملم (طابعة خارجية)</option></select></label><button id="tp">اطبع وصل تجريبي</button><button id="ad">تعديل المنيو والأسعار</button><button id="lo">تسجيل خروج</button></div>
+<div id="ls"></div></main>
+<script src="config.js"></script><script src="api.js"></script>
+<script>
+const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt()+';'),fmt=n=>n.toLocaleString('en-US');
+let O=[],on=false,ac,last=0,tm,busy=new Set(),old='';const width=()=>+(localStorage.getItem('fpw')||384);$('wd').value=width();
+const view=()=>{const s=API.staff();$('lg').hidden=s;$('go').hidden=!s||on;$('cfg').hidden=!s;if(!s){$('se').hidden=true;$('ls').innerHTML='';old='';O=[]}};
+const time=d=>new Date(d).toLocaleTimeString('ar-IQ-u-nu-latn',{hour:'numeric',minute:'2-digit'});
+const tel=p=>'tel:'+p.replace(/[^\d+]/g,'');
+const card=o=>`<article class="o ${o.status}"><div class="h"><b>#${o.id}</b><span>${time(o.created_at)}، ${o.delivery?'توصيل':'استلام من المطعم'}</span></div>
+<ul>${o.lines.map(l=>`<li><i>${l.q}×</i><div>${esc(l.n)}${l.v?'، '+esc(l.v):''}${l.x.length?`<small>بدون ${esc(l.x.join('، '))}</small>`:''}</div></li>`).join('')}</ul>
+<p>${esc(o.name)}، <a href="${tel(o.phone)}"><bdi dir="ltr">${esc(o.phone)}</bdi></a></p>${o.delivery?`<p>${esc(o.address)}</p>`:''}${o.note?`<p class="w">ملاحظة: ${esc(o.note)}</p>`:''}
+${o.first_order?`<p class="w">خصم أول طلب. ${o.previous_orders?`انتبه: هذا الرقم طلب ${o.previous_orders} قبل.`:'الرقم جديد.'}</p>`:''}<p class="t">${fmt(o.total)} د.ع${o.delivery?' <span class="m">+ أجرة التوصيل</span>':''}</p>
+<div class="b">${({new:`<button class="p" data-s="accepted" data-p="1">قبول وطباعة</button><button data-s="rejected">رفض</button>`,accepted:`<button class="g" data-s="ready">الطلب جاهز</button><button data-p="1">اطبع</button>`,ready:`<button class="g" data-s="done">تم التسليم</button><button data-p="1">اطبع</button>`}[o.status]||'<button data-p="1">اطبع</button>').replace(/<button/g,`<button data-i="${o.id}" ${busy.has(o.id)?'disabled':''}`)}</div></article>`;
+const G=[['new','طلبات جديدة'],['accepted','قيد التحضير'],['ready','جاهزة'],['done','مسلّمة اليوم'],['rejected','مرفوضة']];
+const draw=()=>{const h=G.map(([k,n])=>{const l=O.filter(o=>o.status===k);if(k==='new'||k==='accepted')l.reverse();return l.length?`<section><h2>${n} (${l.length})</h2>${l.map(card).join('')}</section>`:''}).join('')||(last?'<h2>ماكو طلبات حالياً</h2><p class="m">أي طلب جديد يظهر هنا مع رنة.</p>':'');if(h!==old){old=h;$('ls').innerHTML=h}const n=O.filter(o=>o.status==='new').length;document.title=(n?`(${n}) `:'')+'طلبات فروج برايم'};
+const poll=async()=>{clearTimeout(tm);try{O=await API.orders();last=Date.now();$('net').hidden=true;draw()}catch(e){if(e.message==='login'){on=false;view();$('le').textContent='انتهى الدخول. سجّل دخول مرة ثانية.';return}$('net').hidden=false;$('net').textContent='انقطع الاتصال، الطلبات الجديدة ما توصل. تأكد من الإنترنت.'+(last?' آخر تحديث '+time(last)+'.':'')}tm=setTimeout(poll,5000)};
+const ring=()=>{if(!ac)return;[0,.22,.44].forEach((t,i)=>{const o=ac.createOscillator(),g=ac.createGain(),s=ac.currentTime+t;o.type='square';o.frequency.value=[880,1175,1568][i];g.gain.setValueAtTime(.35,s);g.gain.exponentialRampToValueAtTime(.001,s+.2);o.connect(g).connect(ac.destination);o.start(s);o.stop(s+.21)})};
+setInterval(()=>{if(on&&O.some(o=>o.status==='new'))ring()},2500);
+const awake=()=>navigator.wakeLock?.request('screen').catch(()=>{});document.addEventListener('visibilitychange',()=>{if(on&&!document.hidden){awake();ac?.resume();poll()}});
+/* الوصل ينرسم كصورة حتى الحروف العربية تطلع متصلة على أي طابعة */
+const receipt=o=>{const W=width(),k=W/384,c=document.createElement('canvas'),x=c.getContext('2d',{willReadFrequently:true});let y=0,real=false;
+const T=(s,z,a='right',bold=1)=>{x.font=`${bold?900:600} ${Math.round(z*k)}px Cairo,Tahoma,sans-serif`;x.direction='rtl';x.textAlign=a;const w=[];let l='';for(const q of String(s).split(/\s+/)){const fit=l?l+' '+q:q;if(x.measureText(fit).width<=W-8){l=fit;continue}if(l)w.push(l);l='';for(const ch of q){if(x.measureText(l+ch).width>W-8){w.push(l);l=''}l+=ch}}w.push(l);for(const l of w){y+=z*k*1.45;if(real)x.fillText(l,a==='center'?W/2:W-4,y-z*k*.4)}},R=()=>{y+=8*k;if(real)x.fillRect(0,y,W,2);y+=6*k};
+const go=()=>{y=6;T('فروج برايم',34,'center');T('#'+o.id,44,'center');T(o.delivery?'توصيل':'استلام من المطعم',28,'center');T(new Date(o.created_at).toLocaleString('ar-IQ-u-nu-latn',{day:'numeric',month:'numeric',hour:'numeric',minute:'2-digit'}),20,'center',0);R();
+for(const l of o.lines){T(`${l.q} × ${l.n}${l.v?'، '+l.v:''}`,27);if(l.x.length)T('بدون '+l.x.join('، '),23);T(fmt(l.p*l.q)+' د.ع',21,'right',0)}R();if(o.total!==o.subtotal){T('قبل الخصم: '+fmt(o.subtotal)+' د.ع',21,'right',0)}T('المجموع: '+fmt(o.total)+' د.ع',31);if(o.delivery)T('+ أجرة التوصيل',21,'right',0);R();T(o.name,25);T(o.phone,28);if(o.delivery)T(o.address,25);if(o.note)T('ملاحظة: '+o.note,25);y+=14};
+go();c.width=W;c.height=Math.ceil(y);x.fillStyle='#fff';x.fillRect(0,0,W,c.height);x.fillStyle='#000';real=true;go();return c};
+const bytes=c=>{const W=c.width,H=c.height,d=c.getContext('2d').getImageData(0,0,W,H).data,out=[27,64],B=W/8;for(let t=0;t<H;t+=128){const h=Math.min(128,H-t);out.push(29,118,48,0,B&255,B>>8,h&255,h>>8);for(let y=t;y<t+h;y++)for(let b=0;b<B;b++){let v=0;for(let i=0;i<8;i++)if(d[(y*W+b*8+i)*4]<150)v|=128>>i;out.push(v)}}out.push(27,100,4);if(W>384)out.push(29,86,66,0);return out};
+const print=o=>{const b=bytes(receipt(o));let s='';for(let i=0;i<b.length;i+=8192)s+=String.fromCharCode(...b.slice(i,i+8192));const u='intent:base64,'+btoa(s)+'#Intent;scheme=rawbt;package=ru.a402d.rawbtprinter;end;';window.__print=u;if(/Android/i.test(navigator.userAgent))location.href=u;else{$('net').hidden=false;$('net').textContent='الطباعة تشتغل على جهاز أندرويد مثل Sunmi فقط.'}};
+$('ls').addEventListener('click',async e=>{const b=e.target.closest('button[data-i]');if(!b)return;const o=O.find(x=>x.id==b.dataset.i),s=b.dataset.s;if(!o)return;
+if(s==='rejected'&&!b.dataset.ok){b.dataset.ok=1;b.textContent='اضغط مرة ثانية للرفض';return}
+let job;if(s){busy.add(o.id);job=API.status(o.id,s)}if(b.dataset.p)print(o);if(!s)return;draw();
+try{await job;o.status=s;busy.delete(o.id);draw()}catch{busy.delete(o.id);draw();$('net').hidden=false;$('net').textContent=`ما انحفظت حالة الطلب ${o.id}. جرّب مرة ثانية.`}});
+$('lg').onsubmit=async e=>{e.preventDefault();const b=e.submitter||$('lg').querySelector('button');b.disabled=true;$('le').textContent='';try{await API.login($('em').value.trim(),$('pw').value);$('pw').value='';view()}catch(x){$('le').textContent=x.message==='not_staff'?'هذا الحساب مو مضاف لموظفي المطعم.':x.status===400?'الإيميل أو كلمة المرور غلط.':'ما صار اتصال. تأكد من الإنترنت.'}b.disabled=false};
+$('st').onclick=()=>{ac=new(window.AudioContext||webkitAudioContext)();ring();on=true;awake();view();poll()};
+$('cfg').onclick=()=>$('se').hidden=!$('se').hidden;$('wd').onchange=e=>localStorage.setItem('fpw',e.target.value);$('ad').onclick=()=>location.href='index.html#admin';$('lo').onclick=()=>{API.logout();on=false;clearTimeout(tm);view()};
+$('tp').onclick=()=>print({id:'تجربة',created_at:Date.now(),delivery:true,name:'زبون تجريبي',phone:'07700000000',address:'الزبير، قرب المحكمة الجديدة',note:'هذا وصل تجريبي',subtotal:12000,total:12000,lines:[{q:2,n:'جكن اب',v:'',x:['مخلل'],p:5000},{q:1,n:'بيبسي',v:'',x:[],p:2000}]});
+if(!API.on){$('net').hidden=false;$('net').textContent='الصفحة بعدها مو مربوطة بقاعدة البيانات.'}else view();document.fonts?.load('900 20px Cairo','فروج');
+</script></body></html>

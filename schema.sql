@@ -1,0 +1,100 @@
+-- فروج برايم: المنيو والطلبات
+create schema if not exists private;
+revoke all on schema private from public;
+
+create table public.staff (user_id uuid primary key references auth.users(id) on delete cascade);
+create table public.menu (id int primary key default 1 check (id = 1), data jsonb not null, updated_at timestamptz not null default now());
+create table public.orders (
+  id bigint generated always as identity (start with 1001) primary key,
+  token uuid not null unique,
+  created_at timestamptz not null default now(),
+  status text not null default 'new' check (status in ('new','accepted','ready','done','rejected')),
+  name text not null, phone text not null, delivery boolean not null, address text not null default '', note text not null default '',
+  lines jsonb not null, subtotal int not null, total int not null,
+  first_order boolean not null default false, previous_orders int not null default 0
+);
+create index orders_created on public.orders (created_at desc);
+create index orders_phone on public.orders (phone, created_at desc);
+
+alter table public.staff enable row level security;
+alter table public.menu enable row level security;
+alter table public.orders enable row level security;
+
+revoke all on public.staff, public.menu, public.orders from anon, authenticated;
+grant select on public.staff to authenticated;
+grant select on public.menu to anon, authenticated;
+grant update (data, updated_at) on public.menu to authenticated;
+grant select on public.orders to authenticated;
+grant update (status) on public.orders to authenticated;
+
+create policy staff_self on public.staff for select to authenticated using (user_id = (select auth.uid()));
+create policy menu_read on public.menu for select to anon, authenticated using (true);
+create policy menu_edit on public.menu for update to authenticated
+  using (exists (select 1 from public.staff s where s.user_id = (select auth.uid())))
+  with check (exists (select 1 from public.staff s where s.user_id = (select auth.uid())));
+create policy orders_read on public.orders for select to authenticated
+  using (exists (select 1 from public.staff s where s.user_id = (select auth.uid())));
+create policy orders_edit on public.orders for update to authenticated
+  using (exists (select 1 from public.staff s where s.user_id = (select auth.uid())))
+  with check (exists (select 1 from public.staff s where s.user_id = (select auth.uid())));
+
+-- الزبون ما يكتب بالجدول مباشرة: السعر ينحسب هنا من المنيو المحفوظ
+create function private.place_order(p jsonb) returns jsonb language plpgsql security definer set search_path = '' as $$
+declare m jsonb; l jsonb; it jsonb; va jsonb; dl jsonb; x text; o public.orders; out_lines jsonb := '[]';
+  pr numeric; np numeric; k numeric; q int; s int := 0; t int; fo int; ph text; nm text; ad text; nt text; tok uuid; del boolean; prev int;
+begin
+  tok := (p->>'token')::uuid;
+  select * into o from public.orders where token = tok;
+  if found then return jsonb_build_object('id', o.id, 'total', o.total, 'status', o.status); end if;
+  select data into m from public.menu where id = 1;
+  if m is null or not coalesce((m->>'open')::boolean, false) then raise exception 'closed'; end if;
+  nm := trim(coalesce(p->>'name','')); ph := regexp_replace(coalesce(p->>'phone',''), '\D', '', 'g');
+  ad := trim(coalesce(p->>'address','')); nt := trim(coalesce(p->>'note','')); del := coalesce((p->>'delivery')::boolean, true);
+  if nm = '' or length(nm) > 80 or length(ph) not between 10 and 15 or length(ad) > 300 or length(nt) > 500 or (del and ad = '') then raise exception 'bad_input'; end if;
+  if jsonb_typeof(p->'lines') is distinct from 'array' or jsonb_array_length(p->'lines') not between 1 and 40 then raise exception 'bad_input'; end if;
+  perform pg_advisory_xact_lock(7750009);
+  if (select count(*) from public.orders where phone = ph and created_at > now() - interval '10 minutes') >= 4
+     or (select count(*) from public.orders where created_at > now() - interval '1 minute') >= 30 then raise exception 'too_many'; end if;
+  for l in select * from jsonb_array_elements(p->'lines') loop
+    q := (l->>'q')::int;
+    select i into it from jsonb_array_elements(m->'items') i where i->>'id' = l->>'id' and not coalesce((i->>'off')::boolean, false);
+    if it is null or (l->>'v')::int < 0 then raise exception 'menu_changed'; end if;
+    va := it->'v'->((l->>'v')::int);
+    if va is null then raise exception 'menu_changed'; end if;
+    if q is null or q not between 1 and 50 then raise exception 'bad_input'; end if;
+    pr := (va->>'p')::numeric;
+    select d into dl from jsonb_array_elements(coalesce(m->'deals','[]')) d where d->>'id' = it->>'id'
+      and (coalesce(d->>'until','') = '' or d->>'until' >= to_char(now() at time zone 'Asia/Baghdad','YYYY-MM-DD')) limit 1;
+    if dl is not null then
+      k := coalesce((dl->>'k')::numeric, 0);
+      if k > 0 then np := greatest(250, case when dl->>'t' = '%' then round(pr*(1-k/100)/250)*250 else pr-k end); pr := least(pr, np); end if;
+    end if;
+    for x in select jsonb_array_elements_text(coalesce(l->'x','[]')) loop
+      if x = '' or strpos(coalesce(it->>'d',''), x) = 0 then raise exception 'menu_changed'; end if;
+    end loop;
+    s := s + pr::int * q;
+    out_lines := out_lines || jsonb_build_object('n', it->>'n', 'v', va->>'n', 'x', coalesce(l->'x','[]'), 'q', q, 'p', pr::int);
+  end loop;
+  fo := coalesce((m->>'first')::int, 20);
+  t := case when coalesce((p->>'first')::boolean, false) and fo > 0 then floor(s::numeric*(100-fo)/25000)::int*250 else s end;
+  if t is distinct from (p->>'total')::int then raise exception 'menu_changed'; end if;
+  select count(*) into prev from public.orders where phone = ph and status <> 'rejected';
+  insert into public.orders (token,name,phone,delivery,address,note,lines,subtotal,total,first_order,previous_orders)
+  values (tok,nm,ph,del,case when del then ad else '' end,nt,out_lines,s,t,coalesce((p->>'first')::boolean,false) and fo > 0,prev) returning * into o;
+  return jsonb_build_object('id', o.id, 'total', o.total, 'status', o.status);
+end $$;
+
+-- الزبون يشوف حالة طلبه فقط، بالرمز السري الموجود بهاتفه
+create function private.order_status(t uuid) returns text language sql stable security definer set search_path = '' as
+$$ select status from public.orders where token = t $$;
+
+create function public.place_order(p jsonb) returns jsonb language sql security invoker set search_path = '' as $$ select private.place_order(p) $$;
+create function public.order_status(t uuid) returns text language sql stable security invoker set search_path = '' as $$ select private.order_status(t) $$;
+revoke execute on function private.place_order(jsonb), private.order_status(uuid), public.place_order(jsonb), public.order_status(uuid) from public;
+grant usage on schema private to anon, authenticated;
+grant execute on function private.place_order(jsonb), private.order_status(uuid), public.place_order(jsonb), public.order_status(uuid) to anon, authenticated;
+
+-- صور الوجبات الجديدة
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types) values ('menu','menu',true,2097152,array['image/jpeg']);
+create policy menu_photos on storage.objects for insert to authenticated
+  with check (bucket_id = 'menu' and exists (select 1 from public.staff s where s.user_id = (select auth.uid())));
