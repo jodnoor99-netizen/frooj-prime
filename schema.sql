@@ -127,3 +127,30 @@ begin
 end $$;
 create trigger orders_stamp_accepted before update on public.orders for each row execute function private.stamp_accepted();
 revoke execute on function private.stamp_accepted() from public;
+
+-- تقرير العروض والخصومات: كل سطر عليه عرض ينحفظ وياه سعره الأصلي (o)
+do $$ declare d text := pg_get_functiondef('private.place_order(jsonb)'::regprocedure); n text; begin
+  n := replace(d, $q$out_lines || jsonb_build_object('n', it->>'n', 'v', va->>'n', 'x', coalesce(l->'x','[]'), 'q', q, 'p', pr::int);$q$, $q$out_lines || (jsonb_build_object('n', it->>'n', 'v', va->>'n', 'x', coalesce(l->'x','[]'), 'q', q, 'p', pr::int) || case when pr < (va->>'p')::numeric then jsonb_build_object('o', (va->>'p')::numeric::int) else '{}' end);$q$);
+  if n = d then raise exception 'pattern not found'; end if;
+  execute n;
+end $$;
+-- الأسبوع من السبت للجمعة بتوقيت بغداد. تنحسب الطلبات المقبولة والجاهزة والمستلمة فقط
+create function public.sales_report(p_kind text, p_day date default null) returns jsonb
+language sql stable security invoker set search_path = '' as $$
+  with z as (select coalesce(p_day, (now() at time zone 'Asia/Baghdad')::date) d),
+  a as (select case when p_kind = 'week' then d - (extract(dow from d)::int + 1) % 7 else date_trunc('month', d::timestamp)::date end f from z),
+  b as (select f, case when p_kind = 'week' then f + 7 else (f + interval '1 month')::date end e from a),
+  o as (select r.id, r.lines, r.total, r.subtotal, (r.created_at at time zone 'Asia/Baghdad')::date dy, r.subtotal - r.total fst,
+      (select coalesce(sum(((l->>'o')::int - (l->>'p')::int) * (l->>'q')::int), 0) from jsonb_array_elements(r.lines) l where l ? 'o') deal
+    from public.orders r, b where r.status in ('accepted','ready','done')
+      and r.created_at >= b.f::timestamp at time zone 'Asia/Baghdad' and r.created_at < b.e::timestamp at time zone 'Asia/Baghdad')
+  select jsonb_build_object('from', b.f, 'to', b.e - 1, 'today', (now() at time zone 'Asia/Baghdad')::date,
+    'orders', (select count(*) from o), 'cut', (select count(*) from o where deal + fst > 0),
+    'deal', (select coalesce(sum(deal), 0) from o), 'first', (select coalesce(sum(fst), 0) from o), 'firsts', (select count(*) from o where fst > 0),
+    'gross', (select coalesce(sum(subtotal + deal), 0) from o), 'net', (select coalesce(sum(total), 0) from o),
+    'days', (select coalesce(jsonb_agg(jsonb_build_object('d', dy, 'n', n, 'off', s) order by dy), '[]') from (select dy, count(*) n, sum(deal + fst) s from o where deal + fst > 0 group by dy) x),
+    'items', (select coalesce(jsonb_agg(jsonb_build_object('n', n, 'q', q, 'off', s) order by s desc, n), '[]') from
+      (select l->>'n' n, sum((l->>'q')::int) q, sum(((l->>'o')::int - (l->>'p')::int) * (l->>'q')::int) s from o, jsonb_array_elements(o.lines) l where l ? 'o' group by 1) x))
+  from b $$;
+revoke execute on function public.sales_report(text, date) from public, anon;
+grant execute on function public.sales_report(text, date) to authenticated;
