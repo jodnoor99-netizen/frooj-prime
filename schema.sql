@@ -117,3 +117,13 @@ end $$;
 create function public.cancel_order(t uuid) returns text language sql security invoker set search_path = '' as $$ select private.cancel_order(t) $$;
 revoke execute on function private.cancel_order(uuid), public.cancel_order(uuid) from public;
 grant execute on function private.cancel_order(uuid), public.cancel_order(uuid) to anon, authenticated;
+
+-- وقت بداية التجهيز
+alter table public.orders add column accepted_at timestamptz;
+create function private.stamp_accepted() returns trigger language plpgsql set search_path = '' as $$
+begin
+  if new.status = 'accepted' and old.status is distinct from 'accepted' then new.accepted_at := now(); end if;
+  return new;
+end $$;
+create trigger orders_stamp_accepted before update on public.orders for each row execute function private.stamp_accepted();
+revoke execute on function private.stamp_accepted() from public;
