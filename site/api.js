@@ -3,7 +3,7 @@ const f=async(path,o={},tok)=>{const c=new AbortController(),t=setTimeout(()=>c.
 const keep=j=>{const s={a:j.access_token,r:j.refresh_token,x:Date.now()+j.expires_in*1000};W(s);return s};let ref=null;
 /* تجديد الدخول: مرة وحدة بنفس الوقت. انقطاع الإنترنت ما يطلّع المستخدم */
 const token=async()=>{const s=L();if(!s)throw new Error('login');if(s.x-Date.now()>60000)return s.a;
-ref||=f('/auth/v1/token?grant_type=refresh_token',{m:'POST',b:JSON.stringify({refresh_token:s.r})}).then(keep).catch(e=>{if(e.status>=400&&e.status<500&&e.status!==429){const n=L();if(n&&n.r!==s.r)return n;W(null);throw new Error('login')}throw e}).finally(()=>ref=null);return(await ref).a};
+ref=ref||f('/auth/v1/token?grant_type=refresh_token',{m:'POST',b:JSON.stringify({refresh_token:s.r})}).then(keep).catch(e=>{if(e.status>=400&&e.status<500&&e.status!==429){const n=L();if(n&&n.r!==s.r)return n;W(null);throw new Error('login')}throw e}).finally(()=>ref=null);return(await ref).a};
 const me=async(p,o)=>f(p,o,await token());
 return{on:!!C.url,staff:()=>!!L(),uuid:()=>crypto.randomUUID?.()||'10000000-1000-4000-8000-100000000000'.replace(/[018]/g,c=>(c^crypto.getRandomValues(new Uint8Array(1))[0]&15>>c/4).toString(16)),
 rpc:(n,b)=>f('/rest/v1/rpc/'+n,{m:'POST',b:JSON.stringify(b)}),
