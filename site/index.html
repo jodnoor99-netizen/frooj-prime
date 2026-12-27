@@ -329,13 +329,18 @@ $('ct').addEventListener('input',e=>{const k=e.target.id.slice(2);if(k in S.f){S
 const ok=()=>{const b=bad();if(b){$('er').textContent=b[1];b[0]&&$('f-'+b[0]).focus()}return!b};
 
 const EM={closed:'المطعم مغلق حالياً.',bad_input:'تأكد من الاسم والرقم والعنوان، ولا تطوّل بالملاحظات.',too_many:'وصلتنا طلبات كثيرة من هذا الرقم. اتصل بالمطعم.',menu_changed:'تغيّر السعر أو نفدت وجبة من سلتك. حدّث الصفحة وراجع السلة.'};
-const TX={new:'وصل طلبك للمطعم، ننتظر الموافقة.',accepted:'المطعم قبل طلبك وبدأ التحضير.',ready:'طلبك جاهز.',done:'تم تسليم الطلب. بالعافية!',rejected:'اعتذر المطعم عن الطلب. اتصل بالمطعم للاستفسار.'};
+const TX={new:'وصل طلبك للمطعم، ننتظر الموافقة.',accepted:'المطعم قبل طلبك وبدأ التحضير.',ready:'طلبك جاهز.',done:'تم تسليم الطلب. بالعافية!',rejected:'اعتذر المطعم عن الطلب. اتصل بالمطعم للاستفسار.',cancelled:'انلغى طلبك، وما راح يتحضّر.'};
 const send=async b=>{if(!ok())return;const f=S.f,p={name:one(f.name),phone:west(f.phone).replace(/\D/g,''),delivery:!!f.del,address:f.del?one(f.address):'',note:one(f.note),first:!!(S.fo&&FO),total:tot(),lines:S.cart.map(({id,v,x,q})=>({id,v,x,q}))};
 const k=JSON.stringify(p);if(S.tk?.k!==k)S.tk={k,t:API.uuid()};b.disabled=true;b.textContent='جاري الإرسال...';
-try{const o=await API.rpc('place_order',{p:{...p,token:S.tk.t}});LS.set('fpo',{id:o.id,t:S.tk.t,total:o.total,at:Date.now()});S.cart=[];S.fo=false;S.no='';S.tk=null;f.note='';save();track()}
+try{const o=await API.rpc('place_order',{p:{...p,token:S.tk.t}});LS.set('fpo',{id:o.id,t:S.tk.t,total:o.total,at:Date.now()});S.cart=[];S.fo=false;S.no='';S.tk=null;f.note='';save();self.fpTrack?.();track()}
 catch(e){const m=EM[e.message];b.disabled=false;b.textContent='جرّب مرة ثانية';$('er').textContent=m||'ما وصل الطلب. تأكد من الإنترنت وجرّب مرة ثانية، أو أرسله على واتساب.';if(!m)$('wab').hidden=false}};
-let trk;const track=()=>{const o=LS.get('fpo');if(!o)return;clearTimeout(trk);$('ct').innerHTML=`${X}<div class="db"><h2 id="ctt">طلبك رقم ${esc(o.id)}</h2><p id="ts" role="status">${TX.new}</p><div class="tot"><span>المجموع</span><strong>${fmt(o.total)} د.ع</strong></div><p class="note">للاستفسار <a style="color:#fff" href="https://wa.me/${wa}" target="_blank" rel="noopener">راسل المطعم على واتساب</a>.</p><button class="go" data-a="close">ارجع للمنيو</button></div>`;show($('ct'));
-const go=async()=>{if(!$('ts')||!$('ct').open||signal.aborted)return;let s;try{s=await API.rpc('order_status',{t:o.t})}catch{}if(!$('ts'))return;if(TX[s])$('ts').textContent=TX[s];if(s!=='done'&&s!=='rejected')trk=setTimeout(go,8000)};go()};
+const END=['done','rejected','cancelled'],stat=s=>{if(!TX[s])return;$('ts').textContent=TX[s];$('cx').hidden=s!=='new';if(END.includes(s)){LS.set('fpo',null);self.fpTrack?.()}};
+/* الإلغاء يحتاج ضغطتين، ويشتغل فقط قبل ما المطعم يقبل الطلب */
+const cancel=async(b,t)=>{if(!b.dataset.ok){b.dataset.ok=1;b.textContent='اضغط مرة ثانية لتأكيد الإلغاء';return}b.disabled=true;b.textContent='جاري الإلغاء...';
+try{const s=await API.rpc('cancel_order',{t});if(!$('ts'))return;clearTimeout(trk);stat(s);if(s!=='cancelled'){$('ce').textContent='المطعم بدأ بطلبك، فما ينلغي من هنا. اتصل بالمطعم.';if(!END.includes(s))trk=setTimeout(()=>track(),8000)}}
+catch{if(!$('ce'))return;$('ce').textContent='ما انلغى الطلب. تأكد من الإنترنت وجرّب مرة ثانية.';b.disabled=false;b.textContent='إلغاء الطلب';delete b.dataset.ok}};
+let trk,cur0;const track=()=>{const o=LS.get('fpo');if(!o)return;cur0=o.t;clearTimeout(trk);$('ct').innerHTML=`${X}<div class="db"><h2 id="ctt">طلبك رقم ${esc(o.id)}</h2><p id="ts" role="status">${TX.new}</p><div class="tot"><span>المجموع</span><strong>${fmt(o.total)} د.ع</strong></div><p class="note">للاستفسار <a style="color:#fff" href="https://wa.me/${wa}" target="_blank" rel="noopener">راسل المطعم على واتساب</a>.</p><p class="err" id="ce" role="alert"></p><button class="go" data-a="close">ارجع للمنيو</button><button class="link" id="cx" data-a="cancel" hidden>إلغاء الطلب</button></div>`;show($('ct'));
+const go=async()=>{if(!$('ts')||!$('ct').open||signal.aborted)return;let s;try{s=await API.rpc('order_status',{t:o.t})}catch{}if(!$('ts'))return;stat(s);if(!END.includes(s))trk=setTimeout(go,8000)};go()};
 addEventListener('keydown',e=>{if(e.key==='Tab'||e.key.startsWith('Arrow'))document.documentElement.classList.add('kb')},{signal});addEventListener('pointerdown',()=>document.documentElement.classList.remove('kb'),{signal});
 document.addEventListener('click',async e=>{if(e.target.tagName==='DIALOG'){e.target.close();return}
 const s=e.target.closest('#send');if(s){if(!ok())e.preventDefault();return}
@@ -347,7 +352,7 @@ cat(){bud=0;$('q').value='';filt();$('c-'+d.c).scrollIntoView({behavior:still?'a
 bud(){bud=+d.v;filt()},clr(){bud=0;$('q').value='';filt();$('nav').scrollIntoView()},
 sz(){sh.v=n;sheet()},ing(){const p=parts(by(sh.id))[n],k=sh.x.indexOf(p);k<0?sh.x.push(p):sh.x.splice(k,1);sheet();$('sh').querySelector(`[data-a=ing][data-n="${n}"]`).focus()},sq(){sh.q=Math.max(1,sh.q+n);sheet()},
 sadd(){const o=parts(by(sh.id));$('sh').close();add(sh.id,sh.v,o.filter(p=>sh.x.includes(p)),sh.q)},
-order(){send(b)},track(){track()},cart(){cart();show($('ct'))},cq(){const l=S.cart[d.i];l.q+=n;clean();save();cart()},drk(){add(d.id,0,[],1);cart()},del(){S.f.del=!!n;save();cart()},fo(){S.fo=!S.fo;const c=$('ct'),y=c.scrollTop;cart();c.scrollTop=y;c.querySelector('[data-a=fo]').focus({preventScroll:true})},empty(){S.cart=[];S.fo=false;S.no='';save();cart()},close(){b.closest('dialog').close()},
+order(){send(b)},track(){track()},cancel(){cancel(b,cur0)},cart(){cart();show($('ct'))},cq(){const l=S.cart[d.i];l.q+=n;clean();save();cart()},drk(){add(d.id,0,[],1);cart()},del(){S.f.del=!!n;save();cart()},fo(){S.fo=!S.fo;const c=$('ct'),y=c.scrollTop;cart();c.scrollTop=y;c.querySelector('[data-a=fo]').focus({preventScroll:true})},empty(){S.cart=[];S.fo=false;S.no='';save();cart()},close(){b.closest('dialog').close()},
 adm(){openAdmin()},tab(){tb=d.k;redo(1)},dty(){N.t=d.t;N.k='';redo()},drm(){A.deals.splice(n,1);keep();redo()},
 dadd(){const w=wrong(N);if(w){$('n-er').textContent=w;return}A.deals=A.deals.filter(x=>x.id!==N.id);A.deals.push({...N,txt:N.txt.trim(),k:N.k||0});N=blank();keep();redo(1)},
 top(){const k=A.top.indexOf(d.id);k<0?A.top.push(d.id):A.top.splice(k,1);keep();b.setAttribute('aria-pressed',k<0)},
@@ -440,4 +445,4 @@ else if(location.hash==='#admin'){$('intro').remove();onHash()}else run($('intro
 }</script>
 <script>(async()=>{const $=i=>document.getElementById(i);let d;if(API.on)try{d=await API.menu()}catch{}if(d)$('data').textContent=JSON.stringify(d);
 const o=$('app'),s=document.createElement('script');s.id='app';s.textContent=o.textContent;o.replaceWith(s);
-try{const p=JSON.parse(localStorage.getItem('fpo'));if(API.on&&p&&Date.now()-p.at<72e5){const b=document.createElement('button');b.dataset.a='track';b.className='link';b.style.cssText='display:block;margin:10px auto 0;color:#fff';b.textContent='تابع طلبك رقم '+p.id;$('bud').parentNode.prepend(b)}}catch{}})()</script></body></html>
+self.fpTrack=()=>{try{$('trb')?.remove();const p=JSON.parse(localStorage.getItem('fpo'));if(API.on&&p&&Date.now()-p.at<72e5){const b=document.createElement('button');b.id='trb';b.dataset.a='track';b.className='link';b.style.cssText='display:block;margin:10px auto 0;color:#fff';b.textContent='تابع طلبك رقم '+p.id;$('bud').parentNode.prepend(b)}}catch{}};self.fpTrack()})()</script></body></html>

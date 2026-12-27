@@ -98,3 +98,22 @@ grant execute on function private.place_order(jsonb), private.order_status(uuid)
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types) values ('menu','menu',true,2097152,array['image/jpeg']);
 create policy menu_photos on storage.objects for insert to authenticated
   with check (bucket_id = 'menu' and exists (select 1 from public.staff s where s.user_id = (select auth.uid())));
+
+-- إلغاء الطلب من الزبون
+alter table public.orders drop constraint orders_status_check;
+alter table public.orders add constraint orders_status_check check (status in ('new','accepted','ready','done','rejected','cancelled'));
+do $$ declare d text := pg_get_functiondef('private.place_order(jsonb)'::regprocedure); n text; begin
+  n := replace(d, $q$status <> 'rejected'$q$, $q$status not in ('rejected','cancelled')$q$);
+  if n = d then raise exception 'pattern not found'; end if;
+  execute n;
+end $$;
+-- الزبون يلغي طلبه برمزه السري، وفقط قبل ما المطعم يقبله. ترجع الحالة النهائية
+create function private.cancel_order(t uuid) returns text language plpgsql security definer set search_path = '' as $$
+declare s text; begin
+  update public.orders set status = 'cancelled' where token = t and status = 'new';
+  select status into s from public.orders where token = t;
+  return s;
+end $$;
+create function public.cancel_order(t uuid) returns text language sql security invoker set search_path = '' as $$ select private.cancel_order(t) $$;
+revoke execute on function private.cancel_order(uuid), public.cancel_order(uuid) from public;
+grant execute on function private.cancel_order(uuid), public.cancel_order(uuid) to anon, authenticated;

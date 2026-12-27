@@ -11,6 +11,7 @@ menu:async()=>(await f('/rest/v1/menu?id=eq.1&select=data',{ms:5000}))[0]?.data,
 login:async(email,password)=>{const s=keep(await f('/auth/v1/token?grant_type=password',{m:'POST',b:JSON.stringify({email,password})}));const r=await f('/rest/v1/staff?select=user_id',{},s.a);if(!r.length){W(null);throw new Error('not_staff')}},
 logout:()=>W(null),
 orders:()=>me('/rest/v1/orders?select=*&created_at=gte.'+new Date(Date.now()-864e5).toISOString()+'&order=id.desc&limit=200'),
-status:async(id,s)=>{const r=await me('/rest/v1/orders?id=eq.'+id,{m:'PATCH',b:JSON.stringify({status:s}),h:{Prefer:'return=representation'}});if(!r?.length)throw new Error('none')},
+/* يتغير فقط إذا الحالة بعدها مثل ما يشوفها الجهاز، حتى ما ينقبل طلب ألغاه الزبون */
+status:async(id,s,from)=>{const r=await me('/rest/v1/orders?id=eq.'+id+'&status=eq.'+from,{m:'PATCH',b:JSON.stringify({status:s}),h:{Prefer:'return=representation'}});if(!r?.length)throw new Error('changed')},
 saveMenu:async d=>{const r=await me('/rest/v1/menu?id=eq.1&select=id',{m:'PATCH',b:JSON.stringify({data:d,updated_at:new Date().toISOString()}),h:{Prefer:'return=representation'},ms:30000});if(!r?.length)throw new Error('login')},
 photo:async u=>{const b=Uint8Array.from(atob(u.split(',')[1]),c=>c.charCodeAt()),n=Date.now().toString(36)+Math.random().toString(36).slice(2,8)+'.jpg';await me('/storage/v1/object/menu/'+n,{m:'POST',b:new Blob([b],{type:'image/jpeg'}),type:'image/jpeg',ms:60000});return C.url+'/storage/v1/object/public/menu/'+n}}})();
