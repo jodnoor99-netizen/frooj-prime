@@ -1,0 +1,31 @@
+{
+ "name": "فروج برايم",
+ "short_name": "فروج برايم",
+ "description": "منيو فروج برايم والطلب المباشر من المطعم",
+ "lang": "ar",
+ "dir": "rtl",
+ "id": "/",
+ "start_url": "/",
+ "scope": "/",
+ "display": "standalone",
+ "background_color": "#d60d15",
+ "theme_color": "#d60d15",
+ "icons": [
+  {
+   "src": "img/icon-192.png",
+   "sizes": "192x192",
+   "type": "image/png"
+  },
+  {
+   "src": "img/icon-512.png",
+   "sizes": "512x512",
+   "type": "image/png"
+  },
+  {
+   "src": "img/icon-mask.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "maskable"
+  }
+ ]
+}
