@@ -138,7 +138,7 @@ dialog fieldset{margin:0}dialog .seg button{border-color:var(--line);color:var(-
 label{display:grid;gap:4px}.tot{display:flex;justify-content:space-between;align-items:center;font-size:18px}.tot strong{font-size:26px;color:var(--red)}
 .err{color:var(--red);font-weight:900}.note{color:var(--mut);font-size:14px}
 .fly{position:fixed;z-index:20;object-fit:contain;pointer-events:none}
-@media(max-width:539px){.it:last-child:nth-child(odd){grid-column:1/-1}.it:last-child:nth-child(odd) .pic{aspect-ratio:1.8}.it:last-child:nth-child(odd) .pic img{padding:1% 7%}}
+@media(max-width:539px){.it:last-child:nth-child(odd){grid-column:1/-1}.it:last-child:nth-child(odd) .pic{aspect-ratio:1.8}.it:last-child:nth-child(odd) .pic img{padding:1% 7%}.it:last-child:nth-child(odd) .pic img[data-k$=jpg]{padding:0}}
 .mk .o{position:relative}
 @media(min-width:800px){.mk .w{grid-template-columns:1fr 1fr;align-items:center}.mk .big{grid-row:1/4;grid-column:2;height:420px}.mk.k .big{margin:0;border-radius:26px;overflow:hidden}.mk h2{align-self:end}.mk .o{align-self:start}.logo{width:170px}.reel img{max-height:min(440px,46svh)}.nav .w{justify-content:center}.bud span{width:auto;margin-inline-end:8px}}
 /* ===== الزجاج: لوح شفاف بحافة مضيئة فوق أحمر عميق ===== */
@@ -223,7 +223,7 @@ const day=()=>{const d=new Date;return[d.getFullYear(),d.getMonth()+1,d.getDate(
 const cut=(p,x)=>!x.k?p:Math.max(250,x.t==='%'?Math.round(p*(1-x.k/100)/250)*250:p-x.k);/* النسبة تُقرّب لأقرب 250 */
 const live=id=>D.deals.find(x=>x.id===id&&(!x.until||x.until>=day()));
 const I=D.items.filter(i=>!i.off).map(i=>{const x=live(i.id);return x?{...i,dl:x,v:i.v.map(v=>{const p=cut(v.p,x);return p<v.p?{...v,p,o:v.p}:v})}:i}),by=id=>I.find(i=>i.id===id),wa=west(D.wa).replace(/\D/g,'').replace(/^0/,'964');
-const parts=i=>i.d?i.d.split('+').map(s=>s.trim()):[],fixed=i=>'cgrfy'.includes(i.c)?1:0;/* أول مكوّن أساسي لا يُحذف */
+const parts=i=>i.d?i.d.split('+').map(s=>s.trim()):[],fixed=i=>'cgrfyh'.includes(i.c)?1:0;/* أول مكوّن أساسي لا يُحذف */
 const LS={get(k){try{return JSON.parse(localStorage.getItem(k))}catch{return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 
 /* أقسام تركيب الوجبة: كل مجموعة خيارات تنتهي بصنف وسعر من البيانات */
