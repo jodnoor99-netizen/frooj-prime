@@ -177,3 +177,16 @@ do $$ declare d text := pg_get_functiondef('private.place_order(jsonb)'::regproc
   end loop;
   execute d;
 end $$;
+
+-- رقم الهاتف: موبايل عراقي فقط (07 و11 رقم)، وينحفظ دائماً بصيغة 07. الأرقام الوهمية (7 مرات نفس الرقم) تنرفض. وخصم أول طلب انلغى من المنيو
+do $$ declare d text := pg_get_functiondef('private.place_order(jsonb)'::regprocedure); r text[]; begin
+  foreach r slice 1 in array array[
+    [$q$'\D', '', 'g');$q$, $q$'\D', '', 'g');
+  ph := regexp_replace(ph, '^(00)?964', ''); if ph like '7%' then ph := '0' || ph; end if;
+  if ph !~ '^07[3-9][0-9]{8}$' or ph ~ '([0-9])\1{6}' then raise exception 'bad_phone'; end if;$q$],
+    [$q$fo := coalesce((m->>'first')::int, 20);$q$, 'fo := 0;']] loop
+    if strpos(d, r[1]) = 0 then raise exception 'pattern not found: %', r[1]; end if;
+    d := replace(d, r[1], r[2]);
+  end loop;
+  execute d;
+end $$;
