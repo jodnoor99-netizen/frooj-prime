@@ -154,3 +154,26 @@ language sql stable security invoker set search_path = '' as $$
   from b $$;
 revoke execute on function public.sales_report(text, date) from public, anon;
 grant execute on function public.sales_report(text, date) to authenticated;
+
+-- مناطق التوصيل: areas بالمنيو = [{n: الاسم, p: الأجرة}]، other = نقبل مناطق خارج القائمة. fee فارغ = المطعم يبلغ الزبون بالأجرة
+alter table public.orders add column area text not null default '', add column fee int;
+do $$ declare d text := pg_get_functiondef('private.place_order(jsonb)'::regprocedure); r text[]; begin
+  foreach r slice 1 in array array[
+    ['del boolean; prev int;', 'del boolean; prev int; ar text := ''''; fe int;'],
+    ['  select count(*) into prev from', $q$  if del and jsonb_array_length(coalesce(m->'areas','[]')) > 0 then
+    ar := trim(coalesce(p->>'area',''));
+    if ar <> '' then
+      select (a->>'p')::int into fe from jsonb_array_elements(m->'areas') a where a->>'n' = ar limit 1;
+      if fe is null or fe is distinct from (p->>'fee')::int then raise exception 'area_changed'; end if;
+    elsif not coalesce((m->>'other')::boolean, true) then raise exception 'area_changed';
+    end if;
+  end if;
+  select count(*) into prev from$q$],
+    ['first_order,previous_orders)', 'first_order,previous_orders,area,fee)'],
+    [',prev) returning', ',prev,ar,fe) returning'],
+    [$q$'total', o.total,$q$, $q$'total', o.total, 'fee', o.fee,$q$]] loop
+    if strpos(d, r[1]) = 0 then raise exception 'pattern not found: %', r[1]; end if;
+    d := replace(d, r[1], r[2]);
+  end loop;
+  execute d;
+end $$;
