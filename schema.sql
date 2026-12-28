@@ -202,3 +202,33 @@ do $$ declare d text := pg_get_functiondef('private.place_order(jsonb)'::regproc
   end loop;
   execute d;
 end $$;
+
+-- عرض كل المنيو بحد أدنى: إذا min موجود، النسبة تنحسب على مجموع الطلب إذا وصل الحد (بدون الأصناف اللي عليها عرض خاص)، وتتقرب لأقرب 250
+do $$ declare d text := pg_get_functiondef('private.place_order(jsonb)'::regprocedure); r text[]; begin
+  foreach r slice 1 in array array[
+    ['ar text := ''''; fe int;', 'ar text := ''''; fe int; od jsonb; ob int := 0; ds int := 0;'],
+    [$q$  for l in select * from jsonb_array_elements(p->'lines') loop$q$, $q$  select x1 into od from jsonb_array_elements(coalesce(m->'deals','[]')) x1 where x1->>'id' = '*' and coalesce((x1->>'min')::int, 0) > 0
+    and (coalesce(x1->>'until','') = '' or x1->>'until' >= to_char(now() at time zone 'Asia/Baghdad','YYYY-MM-DD')) limit 1;
+  for l in select * from jsonb_array_elements(p->'lines') loop$q$],
+    [$q$where d->>'id' in (it->>'id', '*')$q$, $q$where d->>'id' in (it->>'id', '*') and coalesce((d->>'min')::int, 0) = 0$q$],
+    [$q$    s := s + pr::int * q;$q$, $q$    s := s + pr::int * q;
+    if dl is null then ob := ob + pr::int * q; end if;$q$],
+    [$q$  t := case when coalesce((p->>'first')$q$, $q$  if od is not null and s >= (od->>'min')::int then ds := (round(ob * coalesce((od->>'k')::numeric, 0) / 25000) * 250)::int; end if;
+  t := case when coalesce((p->>'first')$q$],
+    ['/25000)::int*250 else s end;', '/25000)::int*250 else s - ds end;']] loop
+    if strpos(d, r[1]) = 0 then raise exception 'pattern not found: %', r[1]; end if;
+    d := replace(d, r[1], r[2]);
+  end loop;
+  execute d;
+  -- التقرير: خصم أول طلب القديم منفصل عن خصم مجموع الطلب (ord)
+  d := pg_get_functiondef('public.sales_report(text,date)'::regprocedure);
+  foreach r slice 1 in array array[
+    ['r.subtotal - r.total fst,', 'case when r.first_order then r.subtotal - r.total else 0 end fst, case when r.first_order then 0 else r.subtotal - r.total end od,'],
+    [$q$where deal + fst > 0),$q$, $q$where deal + fst + od > 0),$q$],
+    [$q$'first', ($q$, $q$'ord', (select coalesce(sum(od), 0) from o), 'ords', (select count(*) from o where od > 0), 'first', ($q$],
+    ['sum(deal + fst) s from o where deal + fst > 0', 'sum(deal + fst + od) s from o where deal + fst + od > 0']] loop
+    if strpos(d, r[1]) = 0 then raise exception 'pattern not found: %', r[1]; end if;
+    d := replace(d, r[1], r[2]);
+  end loop;
+  execute d;
+end $$;
