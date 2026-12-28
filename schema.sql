@@ -232,3 +232,105 @@ do $$ declare d text := pg_get_functiondef('private.place_order(jsonb)'::regproc
   end loop;
   execute d;
 end $$;
+
+
+-- برنامج الولاء: ينحسب الطلب بعد التسليم فقط، لنفس الرقم ونفس الاسم.
+-- كل مستوى: n طلب خلال d يوم = خصم k%، ينتهي بعد h يوم أو بعد u مرات. الإعدادات بالمنيو (loy)، وإذا ماكو تُستخدم الافتراضية
+alter table public.orders add column done_at timestamptz, add column loyalty_id bigint, add column loyalty_k int;
+create table private.loyalty_grants (
+  id bigint generated always as identity primary key,
+  phone text not null, name_key text not null, tier int not null, k int not null,
+  uses int, expires_at timestamptz, order_id bigint not null, created_at timestamptz not null default now()
+);
+create index loyalty_grants_who on private.loyalty_grants (phone, name_key, tier, created_at desc);
+create index orders_loyalty on public.orders (loyalty_id) where loyalty_id is not null;
+alter table private.loyalty_grants enable row level security;
+
+create function private.loyalty_cfg() returns jsonb language sql stable set search_path = '' as $$
+  select coalesce((select data->'loy' from public.menu where id = 1),
+    '{"on":true,"t":[{"n":7,"d":7,"k":5,"h":1},{"n":10,"d":7,"k":10,"h":2},{"n":20,"d":10,"k":10,"u":3}]}'::jsonb) $$;
+-- الاسم بدون فرق الهمزات والتاء المربوطة والمسافات والتشكيل
+create function private.name_key(s text) returns text language sql immutable set search_path = '' as $$
+  select translate(lower(regexp_replace(regexp_replace(trim(coalesce(s,'')), '[\u064B-\u0652\u0640]', '', 'g'), '\s+', ' ', 'g')), 'أإآٱةىگک', 'ااااهيكك') $$;
+create function private.loyalty_count(ph text, nk text, tier int, days int) returns int language sql stable set search_path = '' as $$
+  select count(*)::int from public.orders o where o.phone = ph and o.status = 'done' and private.name_key(o.name) = nk
+    and o.done_at > now() - make_interval(days => days)
+    and o.done_at > coalesce((select max(g.created_at) from private.loyalty_grants g where g.phone = ph and g.name_key = nk and g.tier = loyalty_count.tier), '-infinity') $$;
+-- أفضل خصم فعّال: الأعلى نسبة، وإذا تساوت المؤقت قبل المعدود. الطلب الملغي أو المرفوض يرجّع المرة للزبون
+create function private.loyalty_best(ph text, nk text) returns private.loyalty_grants language sql stable set search_path = '' as $$
+  select g.* from private.loyalty_grants g where g.phone = ph and g.name_key = nk
+    and coalesce((private.loyalty_cfg()->>'on')::boolean, false)
+    and (g.expires_at is null or g.expires_at > now())
+    and (g.uses is null or g.uses > (select count(*) from public.orders o where o.loyalty_id = g.id and o.status not in ('rejected','cancelled')))
+  order by g.k desc, g.expires_at nulls last, g.id limit 1 $$;
+
+-- وقت التسليم، وبعده احتساب المكافأة. أي خطأ هنا ما يوقف التسليم
+create or replace function private.stamp_accepted() returns trigger language plpgsql set search_path = '' as $$
+begin
+  if new.status = 'accepted' and old.status is distinct from 'accepted' then new.accepted_at := now(); end if;
+  if new.status = 'done' and old.status is distinct from 'done' then new.done_at := now(); end if;
+  return new;
+end $$;
+create function private.loyalty_award() returns trigger language plpgsql security definer set search_path = '' as $$
+declare c jsonb := private.loyalty_cfg(); t jsonb; i int; nk text := private.name_key(new.name);
+begin
+  if not coalesce((c->>'on')::boolean, false) then return null; end if;
+  perform pg_advisory_xact_lock(7750010);
+  for t, i in select x, n::int from jsonb_array_elements(c->'t') with ordinality e(x, n) loop
+    if (t->>'n')::int > 0 and (t->>'k')::int between 1 and 90 and private.loyalty_count(new.phone, nk, i, (t->>'d')::int) >= (t->>'n')::int then
+      insert into private.loyalty_grants (phone, name_key, tier, k, uses, expires_at, order_id)
+      values (new.phone, nk, i, (t->>'k')::int, (t->>'u')::int, case when t ? 'u' then null else now() + make_interval(hours => 24 * (t->>'h')::int) end, new.id);
+    end if;
+  end loop;
+  return null;
+exception when others then raise warning 'loyalty: %', sqlerrm; return null;
+end $$;
+create trigger orders_loyalty_award after update of status on public.orders for each row
+  when (new.status = 'done' and old.status is distinct from 'done') execute function private.loyalty_award();
+
+-- يشوف الزبون رصيده بالاسم والرقم
+create function private.loyalty(p_phone text, p_name text) returns jsonb language plpgsql stable security definer set search_path = '' as $$
+declare c jsonb := private.loyalty_cfg(); g private.loyalty_grants; nk text := private.name_key(p_name);
+begin
+  if not coalesce((c->>'on')::boolean, false) then return '{"on":false}'; end if;
+  if p_phone is null or p_phone !~ '^07[3-9][0-9]{8}$' or nk = '' or length(nk) > 80 then return '{"on":true}'; end if;
+  g := private.loyalty_best(p_phone, nk);
+  return jsonb_build_object('on', true, 'k', g.k, 'until', g.expires_at,
+    'left', case when g.uses is not null then g.uses - (select count(*) from public.orders o where o.loyalty_id = g.id and o.status not in ('rejected','cancelled')) end,
+    't', (select jsonb_agg(x || jsonb_build_object('c', private.loyalty_count(p_phone, nk, n::int, (x->>'d')::int)) order by n) from jsonb_array_elements(c->'t') with ordinality e(x, n)));
+end $$;
+create function public.loyalty(p_phone text, p_name text) returns jsonb language sql stable set search_path = '' as $$ select private.loyalty(p_phone, p_name) $$;
+revoke execute on function private.loyalty_cfg(), private.name_key(text), private.loyalty_count(text,text,int,int), private.loyalty_best(text,text), private.loyalty_award(), private.loyalty(text,text), public.loyalty(text,text) from public;
+grant execute on function private.loyalty(text,text), public.loyalty(text,text) to anon, authenticated;
+
+do $$ declare d text; r text[]; begin
+  -- الأكبر من خصم المنيو وخصم الولاء، ما ينجمعون. إذا خصم المنيو أكبر ما تنحسب مرة من الولاء
+  d := pg_get_functiondef('private.place_order(jsonb)'::regprocedure);
+  foreach r slice 1 in array array[
+    ['ob int := 0; ds int := 0;', 'ob int := 0; ds int := 0; lk int; ld int; lg private.loyalty_grants;'],
+    ['  t := case when coalesce((p->>''first'')', $q$  lk := coalesce((p->>'loy')::int, 0);
+  if lk > 0 then
+    lg := private.loyalty_best(ph, private.name_key(nm));
+    if lg.id is null or lg.k <> lk then raise exception 'loyalty_changed'; end if;
+    ld := (round(ob * lk::numeric / 25000) * 250)::int;
+    if ld > ds then ds := ld; else lg := null; end if;
+  end if;
+  t := case when coalesce((p->>'first')$q$],
+    ['previous_orders,area,fee)', 'previous_orders,area,fee,loyalty_id,loyalty_k)'],
+    [',prev,ar,fe) returning', ',prev,ar,fe,lg.id,lg.k) returning']] loop
+    if strpos(d, r[1]) = 0 then raise exception 'pattern not found: %', r[1]; end if;
+    d := replace(d, r[1], r[2]);
+  end loop;
+  execute d;
+  -- التقرير: خصم الولاء بسطر لوحده
+  d := pg_get_functiondef('public.sales_report(text,date)'::regprocedure);
+  foreach r slice 1 in array array[
+    ['case when r.first_order then 0 else r.subtotal - r.total end od,', 'case when r.first_order or r.loyalty_k is not null then 0 else r.subtotal - r.total end od, case when r.loyalty_k is not null then r.subtotal - r.total else 0 end loy,'],
+    ['where deal + fst + od > 0),', 'where deal + fst + od + loy > 0),'],
+    [$q$'first', ($q$, $q$'loy', (select coalesce(sum(loy), 0) from o), 'loys', (select count(*) from o where loy > 0), 'first', ($q$],
+    ['sum(deal + fst + od) s from o where deal + fst + od > 0', 'sum(deal + fst + od + loy) s from o where deal + fst + od + loy > 0']] loop
+    if strpos(d, r[1]) = 0 then raise exception 'pattern not found: %', r[1]; end if;
+    d := replace(d, r[1], r[2]);
+  end loop;
+  execute d;
+end $$;
