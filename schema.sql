@@ -190,3 +190,15 @@ do $$ declare d text := pg_get_functiondef('private.place_order(jsonb)'::regproc
   end loop;
   execute d;
 end $$;
+
+-- عرض على كل المنيو: deal بمعرّف '*'، وعرض الوجبة الخاص يتقدم عليه. توصيل مجاني: المنطقة اللي عليها fr تصير مجانية من طلب بقيمة fmin وفوق
+do $$ declare d text := pg_get_functiondef('private.place_order(jsonb)'::regprocedure); r text[]; begin
+  foreach r slice 1 in array array[
+    [$q$where d->>'id' = it->>'id'$q$, $q$where d->>'id' in (it->>'id', '*')$q$],
+    [$q$'Asia/Baghdad','YYYY-MM-DD')) limit 1;$q$, $q$'Asia/Baghdad','YYYY-MM-DD')) order by d->>'id' = '*' limit 1;$q$],
+    [$q$select (a->>'p')::int into fe$q$, $q$select case when coalesce((a->>'fr')::int, 0) = 1 and coalesce((m->>'fmin')::int, 0) > 0 and s >= (m->>'fmin')::int then 0 else (a->>'p')::int end into fe$q$]] loop
+    if strpos(d, r[1]) = 0 then raise exception 'pattern not found: %', r[1]; end if;
+    d := replace(d, r[1], r[2]);
+  end loop;
+  execute d;
+end $$;
