@@ -17,5 +17,6 @@ status:async(id,s,from)=>{const r=await me('/rest/v1/orders?id=eq.'+id+'&status=
 /* يرسل إشعار «طلبك جاهز» لموبايل الزبون إذا مفعّله */
 ready:async id=>{for(let i=0;i<2;i++)try{return await me('/functions/v1/order-ready',{m:'POST',b:JSON.stringify({id}),ms:20000})}catch(e){if(e.status&&e.status<500)return}},
 visits:d=>me('/rest/v1/rpc/visit_stats',{m:'POST',b:JSON.stringify({p_day:d})}),
+customers:()=>me('/rest/v1/rpc/customers_list',{m:'POST',b:'{}'}),mark:(p,d)=>me('/rest/v1/rpc/customer_mark',{m:'POST',b:JSON.stringify({p_phone:p,p_do:d})}),
 saveMenu:async d=>{const r=await me('/rest/v1/menu?id=eq.1&select=id',{m:'PATCH',b:JSON.stringify({data:d,updated_at:new Date().toISOString()}),h:{Prefer:'return=representation'},ms:30000});if(!r?.length)throw new Error('login')},
 photo:async u=>{const b=Uint8Array.from(atob(u.split(',')[1]),c=>c.charCodeAt()),n=Date.now().toString(36)+Math.random().toString(36).slice(2,8)+'.jpg';await me('/storage/v1/object/menu/'+n,{m:'POST',b:new Blob([b],{type:'image/jpeg'}),type:'image/jpeg',ms:60000});return C.url+'/storage/v1/object/public/menu/'+n}}})();

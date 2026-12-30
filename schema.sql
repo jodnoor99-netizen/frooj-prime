@@ -372,3 +372,6 @@ create function public.visit_stats(p_day date default null) returns jsonb langua
 revoke execute on function private.visit(uuid,text), public.visit(uuid,text), private.visit_stats(date), public.visit_stats(date) from public, anon, authenticated;
 grant execute on function private.visit(uuid,text), public.visit(uuid,text) to anon, authenticated;
 grant execute on function private.visit_stats(date), public.visit_stats(date) to authenticated;
+
+-- الزبائن والتذكير بعد يومين: الجدول private.customers ودواله بقاعدة البيانات (migration: customers_reminders)
+-- الجدولة: cron.job اسمه remind-customers، كل ساعة من 12 الظهر إلى 9 الليل، وينادي Edge Function اسمه remind
