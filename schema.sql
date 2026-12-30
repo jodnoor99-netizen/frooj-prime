@@ -341,3 +341,34 @@ create table if not exists private.push_subs (order_id bigint primary key refere
 alter table private.push_vapid enable row level security;
 alter table private.push_subs enable row level security;
 -- الدوال push_save و push_take و push_vapid موجودة بقاعدة البيانات (migration: push_all_orders)، وتشمل التوصيل والاستلام
+
+-- إحصائية زوار المنيو: كل جهاز سطر واحد باليوم، برقم عشوائي بدون أي معلومات شخصية
+create table private.visits (day date not null, vid uuid not null, n int not null default 1, poster boolean not null default false, primary key (day, vid));
+alter table private.visits enable row level security;
+create function private.visit(v uuid, s text) returns void language plpgsql security definer set search_path = '' as $$
+declare d date := (now() at time zone 'Asia/Baghdad')::date; begin
+  if v is null then return; end if;
+  update private.visits set n = least(n + 1, 1000), poster = poster or coalesce(s = 'poster', false) where day = d and vid = v;
+  if found then return; end if;
+  -- حد أعلى حتى ما يمتلي الجدول إذا أحد عبث بيه
+  if (select count(*) from private.visits where day = d) >= 20000 then return; end if;
+  insert into private.visits (day, vid, poster) values (d, v, coalesce(s = 'poster', false)) on conflict (day, vid) do update set n = least(private.visits.n + 1, 1000);
+end $$;
+create function public.visit(v uuid, s text default '') returns void language sql security invoker set search_path = '' as $$ select private.visit(v, s) $$;
+create function private.visit_stats(p_day date) returns jsonb language plpgsql stable security definer set search_path = '' as $$
+declare t date := (now() at time zone 'Asia/Baghdad')::date; f date; e date; begin
+  if not exists (select 1 from public.staff where user_id = (select auth.uid())) then raise exception 'forbidden'; end if;
+  f := date_trunc('month', coalesce(p_day, t)::timestamp)::date; e := (f + interval '1 month')::date;
+  return jsonb_build_object('from', f, 'to', e - 1, 'today', t, 'start', (select min(day) from private.visits),
+    'people', (select count(distinct vid) from private.visits where day >= f and day < e),
+    'opens', (select coalesce(sum(n), 0) from private.visits where day >= f and day < e),
+    'poster', (select count(distinct vid) from private.visits where day >= f and day < e and poster),
+    'now', (select count(*) from private.visits where day = t),
+    'prev', (select count(distinct vid) from private.visits where day >= (f - interval '1 month')::date and day < f),
+    'orders', (select count(*) from public.orders o where o.status in ('accepted','ready','done') and (o.created_at at time zone 'Asia/Baghdad')::date >= f and (o.created_at at time zone 'Asia/Baghdad')::date < e),
+    'days', (select coalesce(jsonb_agg(jsonb_build_object('d', day, 'n', c) order by day), '[]') from (select day, count(*) c from private.visits where day >= f and day < e group by day) x));
+end $$;
+create function public.visit_stats(p_day date default null) returns jsonb language sql stable security invoker set search_path = '' as $$ select private.visit_stats(p_day) $$;
+revoke execute on function private.visit(uuid,text), public.visit(uuid,text), private.visit_stats(date), public.visit_stats(date) from public, anon, authenticated;
+grant execute on function private.visit(uuid,text), public.visit(uuid,text) to anon, authenticated;
+grant execute on function private.visit_stats(date), public.visit_stats(date) to authenticated;
