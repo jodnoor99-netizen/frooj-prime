@@ -8,6 +8,8 @@ const me=async(p,o)=>f(p,o,await token());
 return{on:!!C.url,staff:()=>!!L(),uuid:()=>crypto.randomUUID?.()||'10000000-1000-4000-8000-100000000000'.replace(/[018]/g,c=>(c^crypto.getRandomValues(new Uint8Array(1))[0]&15>>c/4).toString(16)),
 rpc:(n,b)=>f('/rest/v1/rpc/'+n,{m:'POST',b:JSON.stringify(b)}),
 menu:async()=>(await f('/rest/v1/menu?id=eq.1&select=data',{ms:5000}))[0]?.data,
+/* حالة المطعم فقط، بدون تحميل المنيو كامل */
+isOpen:async()=>(await f('/rest/v1/menu?id=eq.1&select=open:data->open',{ms:6000}))[0]?.open===true,
 login:async(email,password)=>{const s=keep(await f('/auth/v1/token?grant_type=password',{m:'POST',b:JSON.stringify({email,password})}));const r=await f('/rest/v1/staff?select=user_id',{},s.a);if(!r.length){W(null);throw new Error('not_staff')}},
 logout:()=>W(null),
 orders:()=>me('/rest/v1/orders?select=*&created_at=gte.'+new Date(Date.now()-864e5).toISOString()+'&order=id.desc&limit=200'),
