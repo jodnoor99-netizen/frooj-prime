@@ -334,3 +334,10 @@ do $$ declare d text; r text[]; begin
   end loop;
   execute d;
 end $$;
+
+-- إشعار «طلبك جاهز» (Web Push). يرسله Edge Function اسمه order-ready
+create table if not exists private.push_vapid (id int primary key default 1 check (id = 1), data jsonb not null);
+create table if not exists private.push_subs (order_id bigint primary key references public.orders(id) on delete cascade, endpoint text not null, p256dh text not null, auth text not null, created_at timestamptz not null default now(), sent_at timestamptz);
+alter table private.push_vapid enable row level security;
+alter table private.push_subs enable row level security;
+-- الدوال push_save و push_take و push_vapid موجودة بقاعدة البيانات (migration: push_all_orders)، وتشمل التوصيل والاستلام
