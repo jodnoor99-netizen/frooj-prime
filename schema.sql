@@ -375,3 +375,9 @@ grant execute on function private.visit_stats(date), public.visit_stats(date) to
 
 -- الزبائن والتذكير بعد يومين: الجدول private.customers ودواله بقاعدة البيانات (migration: customers_reminders)
 -- الجدولة: cron.job اسمه remind-customers، كل ساعة من 12 الظهر إلى 9 الليل، وينادي Edge Function اسمه remind
+
+
+-- حذف الطلبات المنتهية من خانة المستلمة (migration: orders_delete_finished)
+grant delete on public.orders to authenticated;
+create policy orders_delete on public.orders for delete to authenticated
+  using (status in ('done','rejected','cancelled') and exists (select 1 from public.staff s where s.user_id = (select auth.uid())));

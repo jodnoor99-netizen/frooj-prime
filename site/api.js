@@ -16,6 +16,8 @@ orders:()=>me('/rest/v1/orders?select=*&created_at=gte.'+new Date(Date.now()-864
 report:(k,d)=>me('/rest/v1/rpc/sales_report',{m:'POST',b:JSON.stringify({p_kind:k,p_day:d})}),
 /* يتغير فقط إذا الحالة بعدها مثل ما يشوفها الجهاز، حتى ما ينقبل طلب ألغاه الزبون */
 status:async(id,s,from)=>{const r=await me('/rest/v1/orders?id=eq.'+id+'&status=eq.'+from,{m:'PATCH',b:JSON.stringify({status:s}),h:{Prefer:'return=representation'}});if(!r?.length)throw new Error('changed');return r[0]},
+/* حذف نهائي لطلب منتهي. إذا محذوف من جهاز ثاني يعتبر ناجح */
+remove:async id=>{const r=await me('/rest/v1/orders?id=eq.'+id+'&select=id',{m:'DELETE',h:{Prefer:'return=representation'}});if(!r?.length&&(await me('/rest/v1/orders?id=eq.'+id+'&select=id')).length)throw new Error('changed')},
 /* يرسل إشعار «طلبك جاهز» لموبايل الزبون إذا مفعّله */
 ready:async id=>{for(let i=0;i<2;i++)try{return await me('/functions/v1/order-ready',{m:'POST',b:JSON.stringify({id}),ms:20000})}catch(e){if(e.status&&e.status<500)return}},
 visits:d=>me('/rest/v1/rpc/visit_stats',{m:'POST',b:JSON.stringify({p_day:d})}),
