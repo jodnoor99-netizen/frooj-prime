@@ -381,3 +381,5 @@ grant execute on function private.visit_stats(date), public.visit_stats(date) to
 grant delete on public.orders to authenticated;
 create policy orders_delete on public.orders for delete to authenticated
   using (status in ('done','rejected','cancelled') and exists (select 1 from public.staff s where s.user_id = (select auth.uid())));
+
+-- تقرير المبيعات يحسب من 31-12-2026 الساعة 5 مساءً (migration: sales_report_start): شرط created_at داخل sales_report ومفتاح start بالنتيجة
